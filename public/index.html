@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>AWS Environments Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; 
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh; padding: 20px; 
+    }
+    .container { max-width: 1000px; margin: 0 auto; }
+    h1 { text-align: center; color: white; font-size: 2.5em; margin-bottom: 40px; }
+    
+    .env-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 25px; margin-bottom: 40px;
+    }
+    
+    .env-card {
+      background: rgba(255,255,255,0.15);
+      backdrop-filter: blur(20px);
+      border-radius: 20px;
+      padding: 25px;
+      border: 1px solid rgba(255,255,255,0.2);
+      box-shadow: 0 15px 35px rgba(0,0,0,0.2);
+      transition: all 0.3s ease;
+      cursor: default;
+    }
+    
+    .env-card:hover {
+      transform: translateY(-5px);
+      background: rgba(255,255,255,0.2);
+    }
+    
+    .env-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 15px;
+      cursor: pointer;
+      user-select: none;
+    }
+    
+    .env-name {
+      font-size: 22px; font-weight: 700; color: white;
+    }
+    
+    .env-id-ip {
+      color: rgba(255,255,255,0.8); font-size: 14px; font-family: monospace;
+      margin-bottom: 15px;
+    }
+    
+    .env-actions {
+      display: flex; gap: 10px; align-items: center;
+      margin-top: 15px;
+    }
+    
+    select {
+      flex: 1;
+      padding: 10px 12px;
+      border: none;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.9);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+    }
+    
+    .save-btn {
+      padding: 10px 20px;
+      background: #28a745;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.3s;
+      white-space: nowrap;
+    }
+    
+    .save-btn:hover { background: #218838; }
+    
+    .status-log {
+      background: rgba(0,0,0,0.3);
+      border-radius: 20px;
+      padding: 25px;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    
+    .log-entry {
+      padding: 12px;
+      margin: 8px 0;
+      background: rgba(255,255,255,0.1);
+      border-radius: 10px;
+      font-family: monospace;
+      font-size: 14px;
+      animation: slideIn 0.3s ease;
+    }
+    
+    @keyframes slideIn { from { opacity: 0; transform: translateX(-20px); } }
+    
+    .loading { opacity: 0.6; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🌐 AWS Environments Dashboard</h1>
+    
+    <div class="env-grid" id="env-list">
+      <div class="loading">Loading environments...</div>
+    </div>
+    
+    <div class="status-log">
+      <h3 style="color: white; margin-bottom: 20px;">📋 Server Logs</h3>
+      <div id="log-container"></div>
+    </div>
+  </div>
+
+  <script>
+    const environments = [
+      { id: 'prod-us-east-1', name: 'Production US-East', ip: '192.168.1.10', type: 'prod' },
+      { id: 'prod-eu-west-1', name: 'Production EU-West', ip: '192.168.1.15', type: 'prod' },
+      { id: 'staging-us-west-2', name: 'Staging US-West', ip: '192.168.1.20', type: 'staging' },
+      { id: 'dev-us-east-1', name: 'Development', ip: '192.168.1.30', type: 'dev' },
+      { id: 'test-eu-central-1', name: 'Test Environment', ip: '192.168.1.40', type: 'test' }
+    ];
+
+    const namesList = ["Alice", "Bob", "Charlie", "Diana", "Eve", "Frank"];
+
+    // טען בעלים מהשרת
+    async function loadOwners() {
+      try {
+        const response = await fetch('/api/owners');
+        const owners = await response.json();
+        return owners;
+      } catch (err) {
+        console.log('No owners file yet');
+        return {};
+      }
+    }
+
+    async function displayEnvironments() {
+      const owners = await loadOwners();
+      
+      const list = document.getElementById('env-list');
+      list.innerHTML = environments.map(env => {
+        const savedOwner = owners[env.id] || '';
+        return `
+          <div class="env-card" id="card-${env.id}">
+            <div class="env-header" onclick="selectEnv('${env.id}', '${env.name}')">
+              <div class="env-name">${env.name}</div>
+            </div>
+            <div class="env-id-ip">ID: ${env.id} | IP: ${env.ip}</div>
+            
+            <div class="env-actions">
+              <select id="select-${env.id}" onmousedown="event.stopPropagation()">
+                <option value="">Please select</option>
+                ${namesList.map(name => 
+                  `<option value="${name}" ${savedOwner === name ? 'selected' : ''}>${name}</option>`
+                ).join('')}
+              </select>
+              <button class="save-btn" onclick="event.stopPropagation(); saveName('${env.id}', '${env.name}')">
+                💾 Save
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      
+      addLog('✅ Environments loaded with saved owners');
+    }
+
+    async function selectEnv(envId, envName) {
+      const timestamp = new Date().toLocaleTimeString();
+      try {
+        await fetch('/api/env-click', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ envId, envName, timestamp })
+        });
+        addLog(`✅ CLICKED: ${envName} (${envId})`);
+      } catch (err) {
+        addLog(`❌ ERROR: ${err.message}`);
+      }
+    }
+
+    async function saveName(envId, envName) {
+      const select = document.getElementById(`select-${envId}`);
+      const selectedName = select.value;
+      
+      if (!selectedName) {
+        addLog('⚠️ Please select a name first');
+        return;
+      }
+      
+      const timestamp = new Date().toLocaleTimeString();
+      try {
+        await fetch('/api/save-name', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ envId, envName, selectedName, timestamp })
+        });
+        addLog(`💾 SAVED: '${selectedName}' for ${envName} (${envId})`);
+      } catch (err) {
+        addLog(`❌ ERROR: ${err.message}`);
+      }
+    }
+
+    function addLog(message) {
+      const container = document.getElementById('log-container');
+      const logEntry = document.createElement('div');
+      logEntry.className = 'log-entry';
+      logEntry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+      container.appendChild(logEntry);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // טעינה בעת פתיחת הדף
+    window.onload = async () => {
+      await displayEnvironments();
+    };
+  </script>
+</body>
+</html>
