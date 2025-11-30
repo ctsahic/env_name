@@ -32,6 +32,13 @@
       transform: translateY(-5px);
       background: rgba(255,255,255,0.2);
     }
+
+    /* Visual feedback when a save succeeds: highlight the card briefly */
+    .env-card.saved {
+      outline: 3px solid rgba(40,167,69,0.95);
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 18px 40px rgba(40,167,69,0.18);
+    }
     
     .env-header {
       display: flex; justify-content: space-between; align-items: center;
@@ -119,6 +126,9 @@
   </div>
 
   <script>
+    // -- Data -----------------------------------------------------------------
+    // List of environment cards to display. In a real app this would come from
+    // an API instead of being hard-coded.
     const environments = [
       { id: 'prod-us-east-1', name: 'Production US-East', ip: '192.168.1.10', type: 'prod' },
       { id: 'prod-eu-west-1', name: 'Production EU-West', ip: '192.168.1.15', type: 'prod' },
@@ -129,7 +139,10 @@
 
     const namesList = ["Alice", "Bob", "Charlie", "Diana", "Eve", "Frank"];
 
-    // טען בעלים מהשרת
+    /**
+     * Load owners mapping from the server.
+     * Returns an object { envId: ownerName }
+     */
     async function loadOwners() {
       try {
         const response = await fetch('/api/owners');
@@ -141,37 +154,91 @@
       }
     }
 
+    /**
+     * Render the environments grid. Uses DOM methods (no inline handlers)
+     * so event listeners are attached programmatically which is easier to
+     * maintain and test.
+     */
     async function displayEnvironments() {
       const owners = await loadOwners();
-      
       const list = document.getElementById('env-list');
-      list.innerHTML = environments.map(env => {
+      list.innerHTML = ''; // clear placeholder
+
+      environments.forEach(env => {
         const savedOwner = owners[env.id] || '';
-        return `
-          <div class="env-card" id="card-${env.id}">
-            <div class="env-header" onclick="selectEnv('${env.id}', '${env.name}')">
-              <div class="env-name">${env.name}</div>
-            </div>
-            <div class="env-id-ip">ID: ${env.id} | IP: ${env.ip}</div>
-            
-            <div class="env-actions">
-              <select id="select-${env.id}" onmousedown="event.stopPropagation()">
-                <option value="">Please select</option>
-                ${namesList.map(name => 
-                  `<option value="${name}" ${savedOwner === name ? 'selected' : ''}>${name}</option>`
-                ).join('')}
-              </select>
-              <button class="save-btn" onclick="event.stopPropagation(); saveName('${env.id}', '${env.name}')">
-                💾 Save
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-      
+
+        const card = document.createElement('div');
+        card.className = 'env-card';
+        card.id = `card-${env.id}`;
+        card.setAttribute('role', 'article');
+        card.setAttribute('aria-labelledby', `env-name-${env.id}`);
+
+        // Header (clickable)
+        const header = document.createElement('div');
+        header.className = 'env-header';
+        header.style.cursor = 'pointer';
+        header.addEventListener('click', () => selectEnv(env.id, env.name));
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'env-name';
+        nameEl.id = `env-name-${env.id}`;
+        nameEl.textContent = env.name;
+        header.appendChild(nameEl);
+
+        // ID / IP line
+        const idIp = document.createElement('div');
+        idIp.className = 'env-id-ip';
+        idIp.textContent = `ID: ${env.id} | IP: ${env.ip}`;
+
+        // Actions: select + save
+        const actions = document.createElement('div');
+        actions.className = 'env-actions';
+
+        const select = document.createElement('select');
+        select.id = `select-${env.id}`;
+        // Stop pointer events from bubbling to header
+        select.addEventListener('mousedown', (e) => e.stopPropagation());
+
+        const defaultOption = document.createElement('option');
+        defaultOption.value = '';
+        defaultOption.textContent = 'Please select';
+        select.appendChild(defaultOption);
+
+        namesList.forEach(name => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          if (savedOwner === name) opt.selected = true;
+          select.appendChild(opt);
+        });
+
+        const btn = document.createElement('button');
+        btn.className = 'save-btn';
+        btn.type = 'button';
+        btn.textContent = '💾 Save';
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          saveName(env.id, env.name);
+        });
+
+        actions.appendChild(select);
+        actions.appendChild(btn);
+
+        card.appendChild(header);
+        card.appendChild(idIp);
+        card.appendChild(actions);
+
+        list.appendChild(card);
+      });
+
       addLog('✅ Environments loaded with saved owners');
     }
 
+    /**
+     * Notify the server that an env was clicked (simple analytics)
+     * @param {string} envId
+     * @param {string} envName
+     */
     async function selectEnv(envId, envName) {
       const timestamp = new Date().toLocaleTimeString();
       try {
@@ -186,15 +253,20 @@
       }
     }
 
+    /**
+     * Save the selected owner name for the environment by calling the API.
+     * @param {string} envId
+     * @param {string} envName
+     */
     async function saveName(envId, envName) {
       const select = document.getElementById(`select-${envId}`);
-      const selectedName = select.value;
-      
+      const selectedName = select ? select.value : '';
+
       if (!selectedName) {
         addLog('⚠️ Please select a name first');
         return;
       }
-      
+
       const timestamp = new Date().toLocaleTimeString();
       try {
         await fetch('/api/save-name', {
@@ -203,11 +275,22 @@
           body: JSON.stringify({ envId, envName, selectedName, timestamp })
         });
         addLog(`💾 SAVED: '${selectedName}' for ${envName} (${envId})`);
+        // Visual feedback: briefly highlight the environment card to confirm save
+        const card = document.getElementById(`card-${envId}`);
+        if (card) {
+          card.classList.add('saved');
+          setTimeout(() => card.classList.remove('saved'), 1000); // remove after 1s
+        }
       } catch (err) {
         addLog(`❌ ERROR: ${err.message}`);
       }
     }
 
+    /**
+     * Append a message to the server log panel.
+     * Keeps logs in view by scrolling to the bottom.
+     * @param {string} message
+     */
     function addLog(message) {
       const container = document.getElementById('log-container');
       const logEntry = document.createElement('div');
@@ -217,10 +300,10 @@
       container.scrollTop = container.scrollHeight;
     }
 
-    // טעינה בעת פתיחת הדף
-    window.onload = async () => {
+    // Load environments when the page opens
+    window.addEventListener('load', async () => {
       await displayEnvironments();
-    };
+    });
   </script>
 </body>
 </html>

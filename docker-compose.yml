@@ -3,5 +3,8 @@ services:
     build: .
     ports:
       - "3000:3000"
+    # Use a project-local data directory for portability across OSes.
+    # This maps ./data (created in the project) to /app/data inside the container
+    # so the application can read/write owners at /app/data/envOwner.txt.
     volumes:
-      - /mnt/c/Users/cohen/AndroidStudioProjects/:/data
+      - ./data:/app/data

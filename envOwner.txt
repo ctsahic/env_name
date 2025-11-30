@@ -1,4 +1,1 @@
-Charlie;staging-us-west-2
-Diana;dev-us-east-1
-Eve;prod-us-east-1
-Frank;prod-eu-west-1
+
